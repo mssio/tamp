@@ -21,6 +21,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            windows::restore(
+                app.get_webview_window("main").unwrap(),
+                dir.join("frame.json"),
+            )?;
             let (tx, mut rx) = tokio::sync::mpsc::channel(64);
             let handle = app.handle().clone();
             let s = tauri::async_runtime::block_on(async { Service::spawn(Store(dir), tx) });
@@ -92,3 +97,4 @@ pub fn run() {
         _ => {}
     })
 }
+mod windows;

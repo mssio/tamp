@@ -14,7 +14,7 @@ pub fn App() -> impl IntoView {
     on:pointermove=move|ev|if resize.get_untracked(){width.set((ev.client_x()*-1+window().inner_width().unwrap().as_f64().unwrap() as i32).clamp(260,420))}
     on:pointerup=move |_|{resize.set(false);ui.update(|m|m.dragging=None)}>
     {move||ui.with(|m|{let msg=if m.error.is_empty(){&m.snapshot.notice}else{&m.error};(!msg.is_empty()).then(||view!{<div class="banner">{msg.clone()}</div>})})}
-    {if settings{view!{<div>"Settings"</div>}.into_any()}else{view!{
+    {if settings{view!{<crate::settings::SettingsView ui/>}.into_any()}else{view!{
     <header><strong>"Tamp"</strong><div class="space"></div>
     <button on:click=move|_|command(ui,"pick",json!({}))>"＋ Add files"</button>
     <button class="primary" on:click=move|_|send(ui,if active(){Request::Pause}else{Request::Start})>{move||if active(){"Ⅱ  Pause queue"}else if ui.with(|m|m.snapshot.run_state==RunState::Paused){"▶  Resume queue"}else{"▶  Start queue"}}</button>
