@@ -16,5 +16,6 @@ mod diagnostics;
 mod discovery;
 mod probe;
 mod process;
+mod publication;
 mod queue;
 mod recipe;
