@@ -141,3 +141,21 @@ pub struct Snapshot {
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct Fingerprint(pub u64, pub u64, pub u64, pub i64, pub i64);
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Media {
+    pub codec: String,
+    pub depth: u8,
+    pub hdr: bool,
+    pub dolby: bool,
+    pub duration: f64,
+    pub resolution: String,
+    pub fps: String,
+    pub streams: Vec<Stream>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Stream {
+    pub index: u32,
+    pub kind: String,
+    pub codec: String,
+    pub language: String,
+}

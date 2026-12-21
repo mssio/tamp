@@ -13,3 +13,5 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 mod discovery;
+mod probe;
+mod recipe;
