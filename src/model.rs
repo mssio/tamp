@@ -34,6 +34,7 @@ pub struct Model {
     pub selected: Option<JobId>,
     pub settings: bool,
     pub dragging: Option<JobId>,
+    pub menu: Option<JobId>,
 }
 #[derive(PartialEq, Debug)]
 pub enum Sync {
