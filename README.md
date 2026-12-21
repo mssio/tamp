@@ -38,7 +38,27 @@ With one Apple Development identity available in Keychain, run the following in 
   test -n "$APPLE_SIGNING_IDENTITY" || exit 1
   NO_COLOR=true cargo tauri build --bundles app
 )
-codesign --verify --deep --strict --verbose=2 target/release/bundle/macos/tamp.app
+codesign --verify --deep --strict --verbose=2 target/release/bundle/macos/Tamp.app
 ```
 
 The local build is for personal use. No signing credentials are stored here.
+
+## Queue selection
+
+Click a row for job details. Command-click toggles individual rows, Shift-click selects a range and Command-A selects all rows. Press Delete or use the inspector's removal button. Removal only changes the queue. Active jobs, originals and completed files stay intact. Open **Tamp → Settings…** with Command-comma.
+
+## DMG builds
+
+After a pull request merges into main, the Build Tamp DMG workflow builds the merged commit on Apple Silicon. You can also run it manually from Actions. Download the run artifact and unpack it to find the DMG and SHA-256 checksum. This workflow does not create a public GitHub Release. The CI app is ad hoc signed and not notarized, so Gatekeeper can block downloaded builds. It still needs Homebrew FFmpeg and FFprobe.
+
+To package the locally signed app from the previous section, install dmgbuild in a virtual environment and run the same packaging script as CI.
+
+```sh
+python3 -m venv target/dmg-tools
+target/dmg-tools/bin/pip install dmgbuild==1.6.7
+PATH="$PWD/target/dmg-tools/bin:$PATH" bash packaging/package.sh
+cd target/release/bundle/dmg
+shasum -a 256 -c Tamp-arm64.dmg.sha256
+```
+
+The installer opens a Finder window with the app on the left and an Applications shortcut on the right. The layout uses a custom background rendered at standard and Retina resolution during packaging.
