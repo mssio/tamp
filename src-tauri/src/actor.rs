@@ -475,11 +475,12 @@ async fn engine(
                 .filter(|j| j.status == NeedsAttention)
                 .count();
             q.state.summary = format!(
-                "{} completed · {} failed · {} need review · {:.1} MB saved",
+                "{} completed · {} failed · {} need review · {:.1} MB {}",
                 stats.0,
                 stats.1,
                 blocked,
-                stats.2 as f64 / 1e6
+                stats.2.abs() as f64 / 1e6,
+                if stats.2 < 0 { "larger" } else { "saved" }
             );
             if q.state.settings.notify {
                 let _ = events.send(Event::Notify(q.state.summary.clone())).await;
