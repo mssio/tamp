@@ -19,3 +19,4 @@ mod process;
 mod publication;
 mod queue;
 mod recipe;
+mod store;
