@@ -9,6 +9,7 @@ fn recipe_contract() {
             &m,
             mode,
             Settings::default().quality[mode as usize],
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -50,6 +51,7 @@ pub fn recipe(
     media: &Media,
     m: Mode,
     q: Quality,
+    best_effort: bool,
 ) -> Result<Recipe, String> {
     let mut args: Vec<OsString> = vec![];
     macro_rules! add{($($a:expr),*)=>{$(args.push(OsString::from($a));)*}}
@@ -57,12 +59,14 @@ pub fn recipe(
         "-hide_banner",
         "-n",
         "-nostdin",
-        "-xerror",
         "-loglevel",
         "level+warning",
         "-progress",
         "pipe:1"
     );
+    if !best_effort {
+        add!("-xerror");
+    }
     let mkv = m == Mode::Av1;
     if !mkv {
         add!("-hwaccel", "videotoolbox");

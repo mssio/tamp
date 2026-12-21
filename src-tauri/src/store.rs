@@ -60,6 +60,9 @@ impl Persisted {
     pub fn recover(&mut self) {
         self.snapshot.run_state = RunState::Idle;
         for j in &mut self.snapshot.jobs {
+            if j.status == Failed && !j.best_effort {
+                j.error = crate::diagnostics::describe_failure(&j.error);
+            }
             if j.status.active() {
                 j.status = Waiting;
                 j.interrupted = true;

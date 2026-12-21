@@ -68,6 +68,8 @@ impl Cache {
             "mjpeg".into(),
             "pipe:1".into(),
         ];
-        run(&t.ffmpeg, args, stop, None, None).await
+        run(&t.ffmpeg, args, stop, None, None)
+            .await
+            .map(|r| r.stdout)
     }
 }

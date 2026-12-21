@@ -109,6 +109,8 @@ impl JobStatus {
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Job {
+    #[serde(default)]
+    pub best_effort: bool,
     pub media: Media,
     pub fp: Option<Fingerprint>,
     pub reviewed: bool,
@@ -183,6 +185,7 @@ pub enum Request {
     Remove(JobId),
     RemoveMany(Vec<JobId>),
     Retry(JobId),
+    RetryBestEffort(JobId),
     Approve(JobId),
     Duplicate(JobId, Mode),
     Change(JobId, Mode),
@@ -192,4 +195,11 @@ pub enum Request {
     Save(Settings),
     Cache,
     Validate,
+}
+
+pub const DECODE_ERROR: &str = "Source video decoding error";
+impl Job {
+    pub fn decode_failed(&self) -> bool {
+        self.status == JobStatus::Failed && self.error.starts_with(DECODE_ERROR)
+    }
 }

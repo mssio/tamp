@@ -127,7 +127,14 @@ impl Queue {
             j.error = "Destination exists or reserved".into();
             return;
         }
-        match recipe(&j.source, &j.target, &j.media, j.mode, j.quality) {
+        match recipe(
+            &j.source,
+            &j.target,
+            &j.media,
+            j.mode,
+            j.quality,
+            j.best_effort,
+        ) {
             Err(e) => {
                 j.status = Failed;
                 j.error = e
@@ -172,6 +179,7 @@ impl Queue {
             | Cancel(id)
             | Approve(id)
             | Retry(id)
+            | RetryBestEffort(id)
             | Move(id, _)
             | Duplicate(id, _)
             | Change(id, _)
@@ -187,7 +195,14 @@ impl Queue {
                     Remove(_) if !j.status.active() => {
                         s.jobs.remove(i);
                     }
-                    Retry(_) if matches!(j.status, Failed | Cancelled | Skipped) => {
+                    Retry(_) | RetryBestEffort(_)
+                        if matches!(j.status, Failed | Cancelled | Skipped) =>
+                    {
+                        let recovery = matches!(r, RetryBestEffort(_));
+                        if recovery && !j.decode_failed() {
+                            return Err("Only failed video decodes can use best effort".into());
+                        }
+                        s.jobs[i].best_effort = recovery;
                         s.jobs[i].status = Inspecting;
                         s.jobs[i].error.clear()
                     }
@@ -227,6 +242,7 @@ impl Queue {
                         }
                         let mut new = Job {
                             mode: m,
+                            best_effort: false,
                             quality: s.settings.quality[m as usize],
                             target: output,
                             acknowledged: false,
@@ -286,4 +302,25 @@ fn batch_remove() {
         q.state.jobs.iter().map(|j| j.id).collect::<Vec<_>>(),
         [2, 4, 5]
     );
+}
+
+#[test]
+fn recovery_is_scoped_to_failed_job() {
+    let mut q = Queue::default();
+    q.state.jobs.push(Job {
+        id: 1,
+        status: Failed,
+        error: DECODE_ERROR.into(),
+        ..Default::default()
+    });
+    q.apply(Request::RetryBestEffort(1)).unwrap();
+    assert!(q.state.jobs[0].best_effort);
+    q.state.jobs[0].status = Waiting;
+    q.state.next = 1;
+    q.state.jobs[0].source = "source.mov".into();
+    q.apply(Request::Duplicate(1, Mode::Vt)).unwrap();
+    assert!(!q.state.jobs[1].best_effort);
+    q.state.jobs[0].status = Failed;
+    q.apply(Request::Retry(1)).unwrap();
+    assert!(!q.state.jobs[0].best_effort);
 }

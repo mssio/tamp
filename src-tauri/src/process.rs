@@ -70,7 +70,7 @@ async fn checked(p: &Path, args: Vec<OsString>, limit: Duration) -> Result<Strin
             return Err(format!("Validation timed out for {}",p.display()));
         }
     };
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(String::from_utf8_lossy(&bytes.stdout).into_owned())
 }
 async fn check(p: &Path, flag: &str) -> Result<String, String> {
     let mut args = vec![];
@@ -100,7 +100,13 @@ pub async fn resolve(s: &Settings) -> Result<Tools, String> {
         encoders,
     })
 }
+#[derive(Debug)]
+pub struct Report {
+    pub stdout: Vec<u8>,
+    pub warning: Option<String>,
+}
 pub struct Monitor {
+    pub best_effort: bool,
     pub progress: Progress,
     pub duration: f64,
     pub tx: mpsc::Sender<Progress>,
@@ -112,7 +118,7 @@ pub async fn run(
     mut stop: watch::Receiver<bool>,
     monitor: Option<Monitor>,
     lock: Option<&std::fs::File>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Report, String> {
     if *stop.borrow() {
         return Err("Cancelled".into());
     }
@@ -141,6 +147,7 @@ pub async fn run(
     let mut out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let monitored = monitor.is_some();
+    let best_effort = monitor.as_ref().is_some_and(|m| m.best_effort);
     let read = tokio::spawn(async move {
         if let Some(mut m) = monitor {
             let mut lines = BufReader::new(out).lines();
@@ -165,6 +172,7 @@ pub async fn run(
     let (fatal, mut signal) = mpsc::channel(1);
     let drain = tokio::spawn(async move {
         let mut d = Diagnostics::new(0., Default::default());
+        d.best_effort = best_effort;
         let mut buf = BufReader::new(err).split(b'\n');
         while let Some(line) = buf.next_segment().await? {
             d.stderr(&String::from_utf8_lossy(&line));
@@ -181,7 +189,7 @@ pub async fn run(
     Some(())=signal.recv()=>{let _=child.start_kill();child.wait().await}
     };
     let (data, diagnostics) = tokio::join!(read, drain);
-    let d = diagnostics
+    let mut d = diagnostics
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     let status = status.map_err(|e| e.to_string())?;
@@ -189,12 +197,19 @@ pub async fn run(
         return Err("Cancelled".into());
     }
     if !d.success(status.code().unwrap_or(-1)) {
-        return Err(format!(
+        let raw = format!(
             "Process failed ({status})\n{}",
-            d.tail.into_iter().collect::<Vec<_>>().join("\n")
-        ));
+            d.tail.make_contiguous().join("\n")
+        );
+        return Err(d.failure(&raw));
     }
-    data.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    let stdout = data
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(Report {
+        stdout,
+        warning: d.decode_issue,
+    })
 }
 pub async fn inspect(t: &Tools, path: &Path, stop: watch::Receiver<bool>) -> Result<Media, String> {
     let mut args: Vec<OsString> = [
@@ -210,7 +225,7 @@ pub async fn inspect(t: &Tools, path: &Path, stop: watch::Receiver<bool>) -> Res
     .map(Into::into)
     .collect();
     args.push(path.into());
-    parse_probe(&run(&t.ffprobe, args, stop, None, None).await?)
+    parse_probe(&run(&t.ffprobe, args, stop, None, None).await?.stdout)
 }
 #[tokio::test]
 async fn validation_times_out() {

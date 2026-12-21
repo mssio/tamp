@@ -35,6 +35,9 @@ pub fn status(j: &Job) -> String {
                 .map(|x| format!("{}:{:02} left", x / 60, x % 60))
                 .unwrap_or("Estimating".into())
         ),
+        JobStatus::Failed if j.decode_failed() => "Decoding failed".into(),
+        JobStatus::Completed if j.best_effort => "Completed with warnings".into(),
+        JobStatus::Waiting if j.best_effort => "Waiting · Best effort".into(),
         JobStatus::Completed => savings(j.input, j.output)
             .map(|v| {
                 if v < 0. {
@@ -107,4 +110,17 @@ fn Row(ui: Ui, id: JobId) -> impl IntoView {
     {move||{let j=job.get();view!{<div>{j.mode.label()}<small>{format!("{} {}",if j.mode==Mode::Vt{"Q"}else{"CRF"},j.quality.0)}</small></div>
     <div class="status">{status(&j)}{(j.status==JobStatus::Running).then(||view!{<progress max="1" value=j.progress.fraction></progress>})}</div>}}}
     </button>}
+}
+
+#[test]
+fn recovery_labels() {
+    let mut j = Job {
+        status: JobStatus::Failed,
+        error: DECODE_ERROR.into(),
+        ..Default::default()
+    };
+    assert_eq!(status(&j), "Decoding failed");
+    j.status = JobStatus::Completed;
+    j.best_effort = true;
+    assert_eq!(status(&j), "Completed with warnings");
 }

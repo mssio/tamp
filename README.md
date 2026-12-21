@@ -4,6 +4,12 @@ A local macOS video queue for Apple Silicon. Drop videos or folders, select a wa
 
 Outputs stay beside the originals with -av1.mkv, -x265.mov or -vt.mov suffixes. Tamp refuses replacement. Check output playback and metadata before deleting an original yourself. Structural checks cannot establish fidelity or guarantee HDR preservation.
 
+## Recovering a damaged video
+
+Tamp stops on decoding errors by default. Select a failed job to see the explanation and expand **View technical details** for the FFmpeg log. **Retry** repeats the strict checks. **Retry ignoring decoding errors** lets FFmpeg continue past recognized decoding errors for this job only. Choose **Start queue** if the queue is idle.
+
+A successful recovery shows **Completed with warnings**. Check playback for skipped frames, glitches and audio sync before deleting the original. Recovery can still fail if FFmpeg cannot finish or the output fails validation.
+
 ## Development
 
 Use Xcode command line tools, Rust with the wasm32-unknown-unknown target, Trunk, Tauri CLI 2 and Homebrew FFmpeg with ffprobe, libsvtav1, libx265 and hevc_videotoolbox. Both binaries are located independently. Override paths only with trusted tools in Settings. The development server uses localhost port 1420.

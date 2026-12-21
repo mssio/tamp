@@ -78,7 +78,9 @@ Resolve absolute paths for ffmpeg and ffprobe using validated overrides, /opt/ho
 
 ## Strict decoding policy
 
-Stop the encode on reported decoding errors, including recoverable ones. Use FFmpeg -xerror and monitor error-level diagnostics so even a zero exit status cannot override a detected decoding error. Ordinary warnings alone do not constitute a decoding error. Latch failure before publication, stop and reap the process, remove the owned partial, retain diagnostics and mark the job failed. Continue the remaining queue. Structural checks cannot guarantee detection of silent corruption.
+By default, stop the encode on reported decoding errors, including recoverable ones. Use FFmpeg -xerror and monitor error-level diagnostics so even a zero exit status cannot override a detected decoding error. Ordinary warnings alone do not constitute a decoding error. Latch failure before publication, stop and reap the process, remove the owned partial, retain diagnostics and mark the job failed. Continue the remaining queue. Structural checks cannot guarantee detection of silent corruption.
+
+For a failed decode, explain the source error above the process termination details. Offer a strict retry and an explicit best-effort retry for that job only. Best effort omits -xerror and tolerates recognized decoder errors. Fatal diagnostics, other errors, unsuccessful exits and failed output checks still block publication. Label successful recovery “Completed with warnings” and advise checking playback. Preserve the original.
 
 ## Safety and recovery
 
