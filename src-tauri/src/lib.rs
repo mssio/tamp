@@ -14,4 +14,5 @@ pub fn run() {
 }
 mod discovery;
 mod probe;
+mod queue;
 mod recipe;

@@ -109,6 +109,9 @@ impl JobStatus {
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Job {
+    pub media: Media,
+    pub fp: Option<Fingerprint>,
+    pub reviewed: bool,
     pub id: JobId,
     pub attempt: AttemptId,
     pub source: PathBuf,
@@ -134,6 +137,11 @@ pub struct Progress {
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Snapshot {
+    pub run_state: RunState,
+    pub next: u32,
+    pub notice: String,
+    pub tools: String,
+    pub cache: u64,
     pub revision: u32,
     pub jobs: Vec<Job>,
     pub settings: Settings,
@@ -158,4 +166,29 @@ pub struct Stream {
     pub kind: String,
     pub codec: String,
     pub language: String,
+}
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+pub enum RunState {
+    #[default]
+    Idle,
+    Running,
+    Paused,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Request {
+    Add(Vec<PathBuf>),
+    Start,
+    Pause,
+    Cancel(JobId),
+    Remove(JobId),
+    Retry(JobId),
+    Approve(JobId),
+    Duplicate(JobId, Mode),
+    Change(JobId, Mode),
+    SetQuality(JobId, Quality),
+    Move(JobId, JobId),
+    Clear,
+    Save(Settings),
+    Cache,
+    Validate,
 }
