@@ -54,7 +54,6 @@ pub async fn file_action(
 pub fn pick() {
     platform::pick()
 }
-#[tauri::command]
 pub async fn settings(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("settings") {
         return w.set_focus().map_err(|e| e.to_string());

@@ -18,7 +18,7 @@ pub fn App() -> impl IntoView {
     <header><strong>"Tamp"</strong><div class="space"></div>
     <button on:click=move|_|command(ui,"pick",json!({}))>"＋ Add files"</button>
     <button class="primary" on:click=move|_|send(ui,if active(){Request::Pause}else{Request::Start})>{move||if active(){"Ⅱ  Pause queue"}else if ui.with(|m|m.snapshot.run_state==RunState::Paused){"▶  Resume queue"}else{"▶  Start queue"}}</button>
-    <button title="Settings (⌘,)" on:click=move|_|command(ui,"settings",json!({}))>"⚙︎"</button></header>
+    </header>
     <div class="workspace" style:grid-template-columns=move||format!("minmax(0,1fr) 5px min({}px, 39%)",width.get())>
     <QueueView ui/><div class="handle" on:pointerdown=move|_|resize.set(true)></div><Inspector ui/>
     </div>

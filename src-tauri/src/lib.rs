@@ -19,6 +19,31 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicBool = AtomicBool::new(false);
 pub fn run() {
     let app = tauri::Builder::default()
+        .menu(|handle| {
+            use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+            let menu = Menu::default(handle)?;
+            let items = menu.items()?;
+            let app_menu = items
+                .first()
+                .and_then(|item| item.as_submenu())
+                .expect("macOS application menu");
+            app_menu.insert(
+                &MenuItem::with_id(handle, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
+                2,
+            )?;
+            app_menu.insert(&PredefinedMenuItem::separator(handle)?, 3)?;
+            Ok(menu)
+        })
+        .on_menu_event(|handle, event| {
+            if event.id().as_ref() == "settings" {
+                let handle = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = commands::settings(handle).await {
+                        eprintln!("Settings: {err}")
+                    }
+                });
+            }
+        })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -57,7 +82,6 @@ pub fn run() {
             commands::thumbnail,
             commands::pick,
             commands::file_action,
-            commands::settings
         ])
         .build(tauri::generate_context!())
         .expect("Start Tamp");

@@ -13,7 +13,13 @@ pub fn Inspector(ui: Ui) -> impl IntoView {
                 .cloned()
         })
     });
-    view! {<aside><h3>"Job details"</h3>
+    view! {<aside><h3>{move||ui.with(|m|if m.selection.len()>1{format!("{} selected",m.selection.len())}else{"Job details".into()})}</h3>
+    <Show when=move||ui.with(|m|m.selection.len()>1)>
+        <p>"Remove selected jobs from the queue. Active jobs stay in place and files stay on disk."</p>
+        <button disabled=move||ui.with(|m|m.removable().is_empty()) on:click=move|_|remove_selected(ui)>
+            {move||ui.with(|m|format!("Remove {} from queue",m.removable().len()))}
+        </button>
+    </Show>
     {move||current.get().map(|j|{
     let id=j.id;let mode=j.mode;let(a,b)=mode.bounds();let editable=j.status.editable();
     let position=if mode==Mode::Vt{j.quality.0-a}else{b-j.quality.0};

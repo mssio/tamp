@@ -12,7 +12,11 @@ function emit(k,p){if(ready)cb(k,JSON.stringify(p));else pending.push([k,p])}
 for(const k of ['tamp-state','tamp-progress'])cleanup.push(await api.event.listen(k,e=>emit(k,e.payload)));
 if(!isSettings())cleanup.push(await api.webview.getCurrentWebview().onDragDropEvent(e=>{if(e.payload.type==='drop')emit('drop',e.payload.paths)}));
 window.addEventListener('focus',()=>emit('refresh',null));
-window.addEventListener('keydown',e=>{if(e.metaKey&&e.key===','){e.preventDefault();api.core.invoke('settings')}});
+if(!isSettings())window.addEventListener('keydown',e=>{
+ if(e.target.closest('input,select,textarea,[contenteditable]'))return;
+ if(e.metaKey && e.key.toLowerCase()==='a'){e.preventDefault();emit('all',null)}
+ if(!e.repeat && ['Backspace','Delete'].includes(e.key)){e.preventDefault();emit('remove',null)}
+});
 window.addEventListener('pagehide',()=>cleanup.forEach(f=>f()),{once:true});
 cb('snapshot',JSON.stringify(await api.core.invoke('snapshot')));ready=true;
 for(const [k,p] of pending)emit(k,p);
@@ -45,8 +49,16 @@ pub fn send(ui: Ui, r: Request) {
     ui.update(|m| m.error.clear());
     command(ui, "dispatch", json!({"request":r}))
 }
+pub fn remove_selected(ui: Ui) {
+    let ids = ui.with_untracked(|m| m.removable());
+    if !ids.is_empty() {
+        send(ui, Request::RemoveMany(ids))
+    }
+}
 fn receive(ui: Ui, k: &str, s: &str) {
     match k {
+        "all" => ui.update(|m| m.select_all()),
+        "remove" => remove_selected(ui),
         "refresh" => command(ui, "snapshot", json!({})),
         "drop" => {
             if let Ok(paths) = serde_json::from_str(s) {

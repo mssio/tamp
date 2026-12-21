@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "tamp",
+  "productName": "Tamp",
   "version": "0.1.0",
   "identifier": "io.mss.tamp",
   "build": {

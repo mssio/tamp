@@ -52,7 +52,8 @@ pub fn status(j: &Job) -> String {
 #[component]
 pub fn QueueView(ui: Ui) -> impl IntoView {
     view! {<main>
-    <div class="bar"><strong>"Queue"</strong><span class="space"></span><small>"New files"</small>
+    <div class="bar"><strong>"Queue"</strong>
+    <button disabled=move||ui.with(|m|m.snapshot.jobs.is_empty()) on:click=move|_|ui.update(|m|m.select_all())>"Select all"</button><span class="space"></span><small>"New files"</small>
     <select aria-label="Default mode" prop:value=move||ui.with(|m|(m.snapshot.settings.mode as usize).to_string()) on:change=move|ev|{let mut s=ui.get_untracked().snapshot.settings;s.mode=mode_index(&event_target_value(&ev));send(ui,Request::Save(s))}>{options()}</select></div>
     <div class="cols labels"><span>"Source"</span><span>"Encoder"</span><span>"Status"</span></div>
     <div class="rows">
@@ -94,9 +95,9 @@ fn Row(ui: Ui, id: JobId) -> impl IntoView {
             })
         }
     });
-    let select = move || ui.update(|m| m.selected = Some(id));
-    view! {<button class="cols row" class:selected=move||ui.with(|m|m.selected==Some(id)) on:click=move|_|select()
-    on:contextmenu=move|e|{e.prevent_default();select();ui.update(|m|m.error.clear());ui.update(|m|m.menu=Some(id))}
+    let select = move |toggle, range| ui.update(|m| m.select(id, toggle, range));
+    view! {<button class="cols row" class:selected=move||ui.with(|m|m.selection.contains(&id)) attr:aria-pressed=move||ui.with(|m|m.selection.contains(&id).to_string()) on:click=move|e|select(e.meta_key(),e.shift_key())
+    on:contextmenu=move|e|{e.prevent_default();select(false,false);ui.update(|m|m.error.clear());ui.update(|m|m.menu=Some(id))}
     on:pointerup=move|_|{if let Some(from)=ui.get_untracked().dragging{if from!=id{send(ui,Request::Move(from,id))}}}
     on:keydown=move|e|{if e.alt_key()&&matches!(e.key().as_str(),"ArrowUp"|"ArrowDown"){e.prevent_default();let ids:Vec<_>=ui.get_untracked().snapshot.jobs.into_iter().filter(|j|j.status.editable()).map(|j|j.id).collect();if let Some(i)=ids.iter().position(|v|*v==id){if let Some(to)=ids.get(if e.key()=="ArrowUp"{i.saturating_sub(1)}else{i+1}){send(ui,Request::Move(id,*to))}}}}>
     <div class="source"><span class="grip" on:pointerdown=move|_|if job.get().status.editable(){ui.update(|m|m.dragging=Some(id))}>"⠿"</span>

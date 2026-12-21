@@ -181,6 +181,7 @@ pub enum Request {
     Pause,
     Cancel(JobId),
     Remove(JobId),
+    RemoveMany(Vec<JobId>),
     Retry(JobId),
     Approve(JobId),
     Duplicate(JobId, Mode),

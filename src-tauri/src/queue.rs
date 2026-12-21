@@ -160,6 +160,11 @@ impl Queue {
                 }
                 s.settings = v
             }
+            RemoveMany(ids) => {
+                let ids: std::collections::HashSet<_> = ids.into_iter().collect();
+                s.jobs
+                    .retain(|job| job.status.active() || !ids.contains(&job.id));
+            }
             Clear => s
                 .jobs
                 .retain(|j| j.status.active() || j.status.editable() || j.status == Inspecting),
@@ -257,4 +262,28 @@ fn duplicate_while_probing() {
     q.add(src.clone());
     q.add(src);
     assert_eq!(q.state.jobs.len(), 1);
+}
+
+#[test]
+fn batch_remove() {
+    let mut q = Queue::default();
+    for (id, status) in [
+        (1, Waiting),
+        (2, Running),
+        (3, Completed),
+        (4, Cancelling),
+        (5, Publishing),
+    ] {
+        q.state.jobs.push(Job {
+            id,
+            status,
+            ..Default::default()
+        });
+    }
+    q.apply(Request::RemoveMany(vec![1, 2, 3, 4, 5, 6]))
+        .unwrap();
+    assert_eq!(
+        q.state.jobs.iter().map(|j| j.id).collect::<Vec<_>>(),
+        [2, 4, 5]
+    );
 }
