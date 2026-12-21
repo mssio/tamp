@@ -12,6 +12,7 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+mod diagnostics;
 mod discovery;
 mod probe;
 mod queue;
