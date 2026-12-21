@@ -15,5 +15,6 @@ pub fn run() {
 mod diagnostics;
 mod discovery;
 mod probe;
+mod process;
 mod queue;
 mod recipe;
