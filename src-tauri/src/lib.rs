@@ -20,3 +20,4 @@ mod publication;
 mod queue;
 mod recipe;
 mod store;
+mod thumbnails;
