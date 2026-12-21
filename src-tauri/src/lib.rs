@@ -4,17 +4,11 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
-}
 mod actor;
+mod commands;
 mod diagnostics;
 mod discovery;
+mod platform;
 mod probe;
 mod process;
 mod publication;
@@ -22,3 +16,86 @@ mod queue;
 mod recipe;
 mod store;
 mod thumbnails;
+pub use actor::{Event, Service};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+pub use store::Store;
+use tauri::{Emitter, Manager, RunEvent};
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+static CLOSING: AtomicBool = AtomicBool::new(false);
+static DONE: AtomicBool = AtomicBool::new(false);
+pub fn run() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+            let handle = app.handle().clone();
+            let s = tauri::async_runtime::block_on(async { Service::spawn(Store(dir), tx) });
+            platform::SERVICE.set(s.clone()).ok();
+            app.manage(s);
+            platform::observe();
+            tauri::async_runtime::spawn(async move {
+                let mut guard = platform::PowerGuard::default();
+                while let Some(event) = rx.recv().await {
+                    match event {
+                        Event::State(s) => {
+                            let n = s.jobs.iter().filter(|j| j.status.active()).count();
+                            ACTIVE.store(n, SeqCst);
+                            guard.reconcile(s.settings.prevent_idle_sleep, n);
+                            let _ = handle.emit("tamp-state", s);
+                        }
+                        Event::Progress(p) => {
+                            let _ = handle.emit("tamp-progress", p);
+                        }
+                        Event::Notify(t) => platform::notify(&t),
+                    }
+                }
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            commands::snapshot,
+            commands::dispatch,
+            commands::thumbnail,
+            commands::pick,
+            commands::file_action,
+            commands::settings
+        ])
+        .build(tauri::generate_context!())
+        .expect("Start Tamp");
+    app.run(|h, e| match e {
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "main" && !CLOSING.load(SeqCst) => {
+            api.prevent_close();
+            if let Some(w) = h.get_webview_window("main") {
+                let _ = w.hide();
+            }
+        }
+        RunEvent::Reopen { .. } => {
+            if let Some(w) = h.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }
+        RunEvent::ExitRequested { api, .. } if !DONE.load(SeqCst) => {
+            api.prevent_exit();
+            if CLOSING.load(SeqCst) {
+                return;
+            }
+            if platform::needs_prompt(ACTIVE.load(SeqCst), false) && !platform::confirm() {
+                return;
+            }
+            CLOSING.store(true, SeqCst);
+            let h = h.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = h.state::<Service>().shutdown().await;
+                DONE.store(true, SeqCst);
+                h.exit(0);
+            });
+        }
+        _ => {}
+    })
+}
