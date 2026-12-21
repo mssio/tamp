@@ -49,7 +49,7 @@ Click a row for job details. Command-click toggles individual rows, Shift-click 
 
 ## DMG builds
 
-After a pull request merges into main, the Build Tamp DMG workflow builds the merged commit on Apple Silicon. You can also run it manually from Actions. Download the run artifact and unpack it to find the DMG and SHA-256 checksum. This workflow does not create a public GitHub Release. The CI app is ad hoc signed and not notarized, so Gatekeeper can block downloaded builds. It still needs Homebrew FFmpeg and FFprobe.
+After a pull request merges into main, the Build Tamp DMG workflow builds the merged commit on Apple Silicon. You can also run it manually from Actions. Download the run artifact and unpack it to find the DMG and SHA-256 checksum. This workflow does not create a public GitHub Release. By default CI uses ad hoc signing, so Gatekeeper may block downloads. Enable Developer ID below for notarized builds. It still needs Homebrew FFmpeg and FFprobe.
 
 To package the locally signed app from the previous section, install dmgbuild in a virtual environment and run the same packaging script as CI.
 
@@ -62,3 +62,22 @@ shasum -a 256 -c Tamp-arm64.dmg.sha256
 ```
 
 The installer opens a Finder window with the app on the left and an Applications shortcut on the right. The layout uses a custom background rendered at standard and Retina resolution during packaging.
+
+### Enable Developer ID signing in GitHub Actions
+
+1. In Xcode → Settings → Accounts, choose your paid team, open Manage Certificates and create a **Developer ID Application** certificate. In Keychain Access → My Certificates, export the identity with its private key to a password-protected P12 outside the repository.
+2. In GitHub → Settings → Environments, create or configure **macos-release**. Under deployment branches and tags, allow only the branch **main**. Restrict changes to main and review changes to workflows and packaging code before merging. Required reviewers add a manual approval step if desired.
+3. Add these five **environment secrets** to macos-release. Never commit signing material, paste credentials in chat or use your normal Apple password.
+
+| Name | Value |
+| --- | --- |
+| APPLE_CERTIFICATE | Base64 of the exported P12. On macOS use `openssl base64 -A -in "$HOME/Downloads/Tamp.p12" \| pbcopy` with your export path. Clear the clipboard afterward. |
+| APPLE_CERTIFICATE_PASSWORD | P12 export password |
+| APPLE_TEAM_ID | Team ID from Apple Developer membership details |
+| APPLE_ID | Apple Account email for that team |
+| APPLE_PASSWORD | App-specific password generated at https://account.apple.com |
+
+4. Under GitHub → Settings → Secrets and variables → Actions → Variables, add **repository variable** `TAMP_DEVELOPER_ID` with value `true`. Only enable after configuring the environment. Leave unset for ad hoc builds.
+5. Run **Build Tamp DMG** manually on main for the first test. When enabled, missing secrets, an invalid identity or a failed Apple check stop the build. Fork PR events may lack secrets. If necessary, run the workflow manually on main after merging. Apple may continue processing a submission after the workflow's 30-minute wait expires.
+
+The signing step uses a temporary Keychain. It selects the matching Developer ID Application identity, signs Tamp with hardened runtime, signs the custom DMG, submits it to Apple and staples the accepted ticket to the DMG. It verifies the result and refreshes the checksum before upload. The app inside the DMG still requires FFmpeg and FFprobe.

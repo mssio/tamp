@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   dmg:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true)
+    environment: macos-release
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -35,15 +36,25 @@ jobs:
           echo "$RUNNER_TEMP/dmg-tools/bin" >> "$GITHUB_PATH"
       - name: Run Rust tests
         run: cargo test --workspace
-      - name: Build and ad hoc sign the Apple Silicon app
+      - name: Build the Apple Silicon app
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles app --no-sign
+      - name: Create a development installer
+        if: vars.TAMP_DEVELOPER_ID != 'true'
         run: |
-          npx --yes @tauri-apps/cli@2.13.1 build --bundles app
           codesign --force --sign - target/release/bundle/macos/Tamp.app
-      - name: Create and verify the installer
-        run: bash packaging/package.sh
+          bash packaging/package.sh
+      - name: Sign with Developer ID and notarize the installer
+        if: vars.TAMP_DEVELOPER_ID == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: bash packaging/sign-release.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: Tamp-arm64-${{ github.run_number }}
+          name: Tamp-arm64-${{ vars.TAMP_DEVELOPER_ID == 'true' && 'notarized' || 'adhoc' }}-${{ github.run_number }}
           path: |
             target/release/bundle/dmg/Tamp-arm64.dmg
             target/release/bundle/dmg/Tamp-arm64.dmg.sha256
