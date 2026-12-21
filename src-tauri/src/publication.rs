@@ -82,8 +82,15 @@ impl Output {
         Ok(())
     }
     pub fn discard(&self) -> io::Result<()> {
+        let dir = self
+            .temp
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing attempt path"))?;
+        // A crash may follow either unlink but precede the next journal save.
+        if !dir.try_exists()? || (!dir.join("writer").try_exists()? && !self.temp.try_exists()?) {
+            return Ok(());
+        }
         let _guard = self.lock()?;
-        let dir = self.temp.parent().unwrap();
         if self.temp.try_exists()? {
             fs::remove_file(&self.temp)?
         }

@@ -49,7 +49,14 @@ pub enum Event {
     Progress(Progress),
     Notify(String),
 }
+fn validate(tx: mpsc::Sender<Msg>, settings: Settings, reply: Option<Reply>) {
+    tokio::spawn(async move {
+        let result = resolve(&settings).await;
+        let _ = tx.send(Msg::Validated(settings, result, reply)).await;
+    });
+}
 enum Msg {
+    Validated(Settings, Result<Tools, String>, Option<Reply>),
     User(Option<Request>, Reply),
     Found(Vec<PathBuf>, Mode, Quality),
     Probed(JobId, Result<(Fingerprint, Media), String>),
@@ -173,7 +180,9 @@ async fn engine(
     p.recover();
     let mut q = Queue { state: p.snapshot };
     let mut outputs = p.outputs;
-    let mut tools = resolve(&q.state.settings);
+    let mut tools = Err("Checking FFmpeg and FFprobe…".to_owned());
+    let mut validating = true;
+    validate(tx.clone(), q.state.settings.clone(), None);
     let mut controls = HashMap::<JobId, watch::Sender<bool>>::new();
     let mut probing = HashSet::new();
     let mut rendered = HashSet::new();
@@ -197,6 +206,26 @@ async fn engine(
             j.progress=update.clone();let _=events.try_send(Event::Progress(update));}}continue
             }};
             match msg {
+                Msg::Validated(settings, checked, response) => {
+                    validating = false;
+                    if response.is_none() {
+                        tools = checked;
+                    } else {
+                        reply = response;
+                        match checked {
+                            Ok(t) => {
+                                let mut merged = q.state.settings.clone();
+                                merged.ffmpeg = settings.ffmpeg;
+                                merged.ffprobe = settings.ffprobe;
+                                result = q.apply(Request::Save(merged));
+                                if result.is_ok() {
+                                    tools = Ok(t);
+                                }
+                            }
+                            Err(e) => result = Err(e),
+                        }
+                    }
+                }
                 Msg::User(None, a) => {
                     let _ = a.send(Ok(q.state.clone()));
                     continue;
@@ -222,20 +251,24 @@ async fn engine(
                             result = cache.clear().map_err(|e| e.to_string())
                         }
                         Request::Validate => {
-                            tools = resolve(&q.state.settings);
+                            if validating {
+                                result = Err("Validation already running".into())
+                            } else {
+                                validating = true;
+                                validate(tx.clone(), q.state.settings.clone(), reply.take());
+                                continue;
+                            }
                         }
                         Request::Save(ref s)
                             if s.ffmpeg != q.state.settings.ffmpeg
                                 || s.ffprobe != q.state.settings.ffprobe =>
                         {
-                            match resolve(s) {
-                                Ok(v) => {
-                                    result = q.apply(r);
-                                    if result.is_ok() {
-                                        tools = Ok(v)
-                                    }
-                                }
-                                Err(e) => result = Err(e),
+                            if validating {
+                                result = Err("Validation already running".into())
+                            } else {
+                                validating = true;
+                                validate(tx.clone(), s.clone(), reply.take());
+                                continue;
                             }
                         }
                         Request::Retry(id) if outputs.contains_key(&id) => {
@@ -382,7 +415,7 @@ async fn engine(
                         c.send_replace(true);
                     }
                 }
-                if j.status == Inspecting && probing.insert(j.id) {
+                if !validating && j.status == Inspecting && probing.insert(j.id) {
                     let id = j.id;
                     let path = j.source.clone();
                     let tools = tools.clone();
@@ -421,7 +454,7 @@ async fn engine(
             }
         }
         let mut pending = vec![];
-        loop {
+        while !validating {
             let ids = q.schedule();
             if ids.is_empty() {
                 break;
@@ -523,7 +556,8 @@ async fn engine(
         if let Some(a) = reply {
             let _ = a.send(result.clone().map(|_| q.state.clone()));
         }
-        if controls.is_empty() && probing.is_empty() && images == 0 && importing == 0 {
+        if !validating && controls.is_empty() && probing.is_empty() && images == 0 && importing == 0
+        {
             if let Some(a) = quit.take() {
                 let _ = a.send(result.map(|_| q.state));
                 return;

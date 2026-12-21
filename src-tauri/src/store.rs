@@ -89,3 +89,22 @@ impl Persisted {
         }
     }
 }
+#[test]
+fn cleanup_before_journal() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = Persisted::default();
+    let mut o = crate::publication::reserve(&dir.path().join("result.mov"), 1).unwrap();
+    fs::write(&o.temp, b"ok").unwrap();
+    o.ready = Some(fingerprint(&o.temp).unwrap());
+    fs::rename(&o.temp, &o.dest).unwrap();
+    o.discard().unwrap();
+    state.outputs.insert(1, o);
+    state.snapshot.jobs.push(Job {
+        id: 1,
+        status: Publishing,
+        ..Default::default()
+    });
+    state.recover();
+    assert_eq!(state.snapshot.jobs[0].status, Completed);
+    assert!(state.outputs.is_empty());
+}

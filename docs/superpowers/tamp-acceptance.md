@@ -14,3 +14,7 @@
 
 Physical sleep was intentionally skipped to avoid interrupting the host. A simulation cannot prove VideoToolbox session survival. Repeat on each encoder with a disposable long input. Check continued progress or a genuine device error, and a fresh ETA after wake.
 The signed bundle passed strict verification for Apple Development and io.mss.tamp. Launch Services opened the empty queue. Command-comma opened a separate Settings window showing the correct quality defaults, enabled power preference and both Homebrew tools. Remaining physical checks include active quit, Finder drop, theme and keyboard permutations, live assertion toggling and notification delivery.
+
+## Review regression checks
+
+The independent review found a crash between cleanup and journal replacement, duplicate imports during probing and blocking tool validation. Each regression failed before the fix and passed afterward. The workspace passed 19 tests, plus the separately run hardware test. One remaining limitation is that unreadable nested directory entries can be skipped without an error message.

@@ -1,6 +1,6 @@
 #[tokio::test]
 async fn cancel_reaps() {
-    let tools = resolve(&Settings::default()).unwrap();
+    let tools = resolve(&Settings::default()).await.unwrap();
     assert_eq!(tools.ffmpeg, PathBuf::from("/opt/homebrew/bin/ffmpeg"));
     let (tx, rx) = watch::channel(false);
     let job = tokio::spawn(async move {
@@ -58,34 +58,41 @@ fn locate(name: &str, custom: &str) -> Result<PathBuf, String> {
     }
     Ok(p)
 }
-pub fn resolve(s: &Settings) -> Result<Tools, String> {
+async fn checked(p: &Path, args: Vec<OsString>, limit: Duration) -> Result<String, String> {
+    let (stop, rx) = watch::channel(false);
+    let task = run(p, args, rx, None, None);
+    tokio::pin!(task);
+    let bytes = tokio::select! {
+        res=&mut task=>res?,
+        _=tokio::time::sleep(limit)=>{
+            stop.send_replace(true);
+            let _=task.await;
+            return Err(format!("Validation timed out for {}",p.display()));
+        }
+    };
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+async fn check(p: &Path, flag: &str) -> Result<String, String> {
+    let mut args = vec![];
+    if p.file_name() == Some("ffmpeg".as_ref()) {
+        args.extend([OsString::from("-n"), OsString::from("-nostdin")]);
+    }
+    args.extend([OsString::from("-hide_banner"), OsString::from(flag)]);
+    checked(p, args, Duration::from_secs(3)).await
+}
+pub async fn resolve(s: &Settings) -> Result<Tools, String> {
     let ffmpeg = locate("ffmpeg", &s.ffmpeg)?;
     let ffprobe = locate("ffprobe", &s.ffprobe)?;
-    let check = |p: &Path, flag: &str| -> Result<String, String> {
-        let mut cmd = std::process::Command::new(p);
-        if p == ffmpeg {
-            cmd.args(["-n", "-nostdin"]);
-        }
-        let o = cmd
-            .args(["-hide_banner", flag])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !o.status.success() {
-            return Err(format!("Cannot validate {}", p.display()));
-        }
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
-    };
     let mut version = String::new();
     for (p, n) in [(&ffmpeg, "ffmpeg"), (&ffprobe, "ffprobe")] {
-        let v = check(p, "-version")?;
+        let v = check(p, "-version").await?;
         if !v.starts_with(n) {
             return Err(format!("Expected {n}"));
         }
         version.push_str(v.lines().next().unwrap_or_default());
         version.push('\n')
     }
-    let encoders = check(&ffmpeg, "-encoders")?;
+    let encoders = check(&ffmpeg, "-encoders").await?;
     Ok(Tools {
         ffmpeg,
         ffprobe,
@@ -204,4 +211,18 @@ pub async fn inspect(t: &Tools, path: &Path, stop: watch::Receiver<bool>) -> Res
     .collect();
     args.push(path.into());
     parse_probe(&run(&t.ffprobe, args, stop, None, None).await?)
+}
+#[tokio::test]
+async fn validation_times_out() {
+    let path = locate("ffmpeg", "").unwrap();
+    let args = [
+        "-n", "-nostdin", "-re", "-f", "lavfi", "-i", "testsrc", "-f", "null", "-",
+    ]
+    .into_iter()
+    .map(Into::into)
+    .collect();
+    let error = checked(&path, args, Duration::from_millis(150))
+        .await
+        .unwrap_err();
+    assert!(error.contains("timed out"));
 }

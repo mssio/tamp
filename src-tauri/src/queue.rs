@@ -57,10 +57,11 @@ impl Queue {
     pub fn add(&mut self, p: PathBuf) {
         let s = &mut self.state;
         let m = s.settings.mode;
-        if s.jobs
-            .iter()
-            .any(|j| j.source == p && j.mode == m && j.fp == crate::discovery::fingerprint(&p).ok())
-        {
+        if s.jobs.iter().any(|j| {
+            j.source == p
+                && j.mode == m
+                && (j.status == Inspecting || j.fp == crate::discovery::fingerprint(&p).ok())
+        }) {
             return;
         }
         s.next += 1;
@@ -104,6 +105,7 @@ impl Queue {
         }
         ids
     }
+    #[cfg(test)]
     pub fn finish(&mut self, id: JobId, a: AttemptId, status: JobStatus) -> Result<(), String> {
         let i = self.index(id)?;
         let j = &mut self.state.jobs[i];
@@ -245,4 +247,14 @@ impl Queue {
         }
         Ok(())
     }
+}
+#[test]
+fn duplicate_while_probing() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("a.mov");
+    std::fs::write(&src, b"source").unwrap();
+    let mut q = Queue::default();
+    q.add(src.clone());
+    q.add(src);
+    assert_eq!(q.state.jobs.len(), 1);
 }
