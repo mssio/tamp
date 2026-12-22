@@ -64,6 +64,7 @@ pub async fn settings(app: tauri::AppHandle) -> Result<(), String> {
         tauri::WebviewUrl::App("index.html?settings".into()),
     )
     .title("Tamp Settings")
+    .title_bar_style(tauri::TitleBarStyle::Transparent)
     .inner_size(560., 650.)
     .build()
     .map(|_| ())

@@ -59,9 +59,19 @@ pub fn run() {
             platform::observe();
             tauri::async_runtime::spawn(async move {
                 let mut guard = platform::PowerGuard::default();
+                let mut appearance = None;
                 while let Some(event) = rx.recv().await {
                     match event {
                         Event::State(s) => {
+                            let theme = match s.settings.theme.as_str() {
+                                "Dark" => Some(tauri::Theme::Dark),
+                                "Light" => Some(tauri::Theme::Light),
+                                _ => None, // Follow macOS, including future appearance changes.
+                            };
+                            if appearance != Some(theme) {
+                                handle.set_theme(theme);
+                                appearance = Some(theme);
+                            }
                             let n = s.jobs.iter().filter(|j| j.status.active()).count();
                             ACTIVE.store(n, SeqCst);
                             guard.reconcile(s.settings.prevent_idle_sleep, n);
