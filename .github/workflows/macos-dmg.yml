@@ -5,23 +5,48 @@ on:
     branches: [main]
     types: [closed]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to build and publish (leave blank for artifact only)
+        type: string
+        required: false
+      merge_sha:
+        description: Expected full merge SHA (set automatically for merged PRs)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   tag:
-    if: github.ref == 'refs/heads/main' && github.event.pull_request.merged == true
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
     permissions:
       contents: write
     uses: mssio/github-workflows/.github/workflows/auto-tag.yml@69df984aca08887511b378de90032161103573dc # v1.0.0
 
-  dmg:
+  # A closed PR can still carry refs/pull/N/merge for environment protection.
+  # Dispatch from main so signing secrets stay restricted to the protected branch.
+  dispatch:
     needs: tag
-    if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.pull_request.merged == true && needs.tag.result == 'success'))
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Start the main branch build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          test -n "$MERGE_SHA"
+          gh workflow run macos-dmg.yml --ref main -f merge_sha="$MERGE_SHA" -f release_tag="$TAG"
+
+  dmg:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: macos-release
     runs-on: macos-15
     timeout-minutes: 60
@@ -30,20 +55,13 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.tag.outputs.tag || github.event.pull_request.merge_commit_sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Match the app version to the release
-        if: needs.tag.outputs.released == 'true'
+      - name: Verify and select the release commit
         env:
-          TAG: ${{ needs.tag.outputs.tag }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          # Never sign a different commit if the tag was moved or merges raced.
-          test "$(git rev-parse HEAD)" = "$MERGE_SHA"
-          file=src-tauri/tauri.conf.json
-          jq --arg version "${TAG#v}" '.version = $version' "$file" > "$file.tmp"
-          mv "$file.tmp" "$file"
+          TAG: ${{ inputs.release_tag }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+        run: bash packaging/select-release.sh
       - name: Install build tools
         run: |
           test "$(uname -m)" = arm64
@@ -84,8 +102,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [tag, dmg]
-    if: needs.tag.outputs.released == 'true' && vars.TAMP_DEVELOPER_ID == 'true'
+    needs: dmg
+    if: inputs.release_tag != '' && vars.TAMP_DEVELOPER_ID == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -93,7 +111,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.tag.outputs.tag }}
+      TAG: ${{ inputs.release_tag }}
     steps:
       - name: Attach the verified installer and checksum to the release
         run: |
