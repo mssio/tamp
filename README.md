@@ -55,7 +55,7 @@ Click a row for job details. Command-click toggles individual rows, Shift-click 
 
 ## DMG builds
 
-After a pull request merges into main, the Build Tamp DMG workflow builds the merged commit on Apple Silicon. You can also run it manually from Actions. Download the run artifact and unpack it to find the DMG and SHA-256 checksum. By default CI uses ad hoc signing, so Gatekeeper may block downloads. Enable Developer ID below for notarized builds. It still needs Homebrew FFmpeg and FFprobe.
+After a PR merges into main, **Build Tamp DMG** runs twice. The PR run handles tagging and dispatches a separate run on `main` for the Apple Silicon build. Open the second run to check signing and download artifacts. You can also run it manually from Actions. Download the run artifact and unpack it to find the DMG and SHA-256 checksum. By default CI uses ad hoc signing, so Gatekeeper may block downloads. Enable Developer ID below for notarized builds. It still needs Homebrew FFmpeg and FFprobe.
 
 To package the locally signed app from the previous section, install dmgbuild in a virtual environment and run the same packaging script as CI.
 
@@ -82,7 +82,13 @@ Before merging a PR into `main`, add one of these labels. Create missing labels 
 
 The [shared auto-tag workflow](https://github.com/mssio/github-workflows/tree/v1.0.0) picks the largest bump. It also recognizes `major`, `minor` and `patch` except on Dependabot PRs. Adding a label after merging has no effect. Fork PRs may lack permission to create tags. Use the next trusted PR for the release in that case.
 
-The shared workflow creates the tag and GitHub Release with generated notes **before** packaging. Tamp checks out the tag, verifies it matches the merge commit and sets the app version in the build workspace only. A separate job attaches the notarized DMG and checksum after a successful build. Ad hoc builds stay in Actions. A failed build can leave a release without assets. Fix the cause and re-run the original workflow to reuse its tag. If another merge was tagged instead, review the commit mismatch before releasing again.
+The shared workflow creates the tag and GitHub Release with generated notes **before** packaging. The second run checks that the tag points to the expected merge commit in `main` history, then sets the app version in the build workspace. Only notarized installers and checksums are attached to releases. Ad hoc builds stay in Actions.
+
+#### Recover a release with missing assets
+
+If GitHub rejected a PR merge ref, keep the environment restricted to `main`. Once the dispatch fix is on `main`, open [Build Tamp DMG](https://github.com/mssio/tamp/actions/workflows/macos-dmg.yml) and choose **Run workflow**. Select `main`, enter the existing tag (for example `v0.1.0`) in **release_tag** and leave **merge_sha** blank to use the tagged commit. To pin an expected commit, supply its full SHA as well.
+
+This uses the workflow from `main` to build the original tagged source. It creates no new tag. With Developer ID enabled, a successful run uploads the DMG and checksum to that release, replacing same-named assets. Verify both files on the release page.
 
 ### Enable Developer ID signing in GitHub Actions
 
@@ -147,7 +153,7 @@ Leave **Environment variables** on the current screen empty. Once all five secre
 
 #### 5. Test the first signed build
 
-Once the [workflow](.github/workflows/macos-dmg.yml) is on the default branch, open [Actions → Build Tamp DMG](https://github.com/mssio/tamp/actions/workflows/macos-dmg.yml). Click **Run workflow**, select `main`, then click **Run workflow** again.
+Once the [workflow](.github/workflows/macos-dmg.yml) is on the default branch, open [Actions → Build Tamp DMG](https://github.com/mssio/tamp/actions/workflows/macos-dmg.yml). Click **Run workflow**, select `main`, leave both inputs blank, then click **Run workflow** again.
 
 Check that **Sign with Developer ID and notarize the installer** succeeds. The [signing script](packaging/sign-release.sh) imports the certificate into a temporary keychain, signs the app and DMG, submits the DMG to Apple, staples the accepted ticket and verifies it before upload.
 
@@ -158,7 +164,7 @@ shasum -a 256 -c Tamp-arm64.dmg.sha256
 xcrun stapler validate Tamp-arm64.dmg
 ```
 
-Expect `Tamp-arm64.dmg: OK` and a successful ticket validation. Manual runs only upload an artifact. They never create tags or publish releases.
+Expect `Tamp-arm64.dmg: OK` and a successful ticket validation. With both inputs blank, manual runs only upload an artifact.
 
 | Symptom | What to check |
 | --- | --- |
