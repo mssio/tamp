@@ -151,9 +151,15 @@ Leave **Environment variables** on the current screen empty. Once all five secre
 2. Enter `TAMP_DEVELOPER_ID` for **Name** and `true` for **Value**, without quotes.
 3. Click **Add variable**. Leave this variable unset for ad hoc builds.
 
-#### 5. Test the first signed build
+#### 5. Test signing without building Tamp
 
-Once the [workflow](.github/workflows/macos-dmg.yml) is on the default branch, open [Actions → Build Tamp DMG](https://github.com/mssio/tamp/actions/workflows/macos-dmg.yml). Click **Run workflow**, select `main`, leave both inputs blank, then click **Run workflow** again.
+Open [Build Tamp DMG](https://github.com/mssio/tamp/actions/workflows/macos-dmg.yml), select **Run workflow** on `main`, check **Test Developer ID signing only** and leave the tag and SHA blank. The `signing` job imports the certificate, validates notarization credentials and signs a temporary ARM64 app with a secure timestamp and hardened runtime. It checks the signature and architecture, then deletes the app. It skips Rust, DMG creation, notarization submission and publication.
+
+Signed builds run this check automatically before installing build tools. A failed check stops the build. If the environment requires reviewer approval, the signing and build jobs may each request approval.
+
+#### 6. Test the first signed build
+
+Once the [workflow](.github/workflows/macos-dmg.yml) is on the default branch, open [Actions → Build Tamp DMG](https://github.com/mssio/tamp/actions/workflows/macos-dmg.yml). Click **Run workflow**, select `main`, leave signing only unchecked and both text inputs blank, then click **Run workflow** again.
 
 Check that **Sign with Developer ID and notarize the installer** succeeds. The [signing script](packaging/sign-release.sh) imports the certificate into a temporary keychain, signs the app and DMG, submits the DMG to Apple, staples the accepted ticket and verifies it before upload.
 
@@ -164,7 +170,7 @@ shasum -a 256 -c Tamp-arm64.dmg.sha256
 xcrun stapler validate Tamp-arm64.dmg
 ```
 
-Expect `Tamp-arm64.dmg: OK` and a successful ticket validation. With both inputs blank, manual runs only upload an artifact.
+Expect `Tamp-arm64.dmg: OK` and a successful ticket validation. With the tag and SHA blank and signing only unchecked, manual runs only upload an artifact.
 
 | Symptom | What to check |
 | --- | --- |

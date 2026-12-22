@@ -6,6 +6,10 @@ on:
     types: [closed]
   workflow_dispatch:
     inputs:
+      signing_only:
+        description: Test Developer ID signing only (skip the DMG and publishing)
+        type: boolean
+        default: false
       release_tag:
         description: Existing release tag to build and publish (leave blank for artifact only)
         type: string
@@ -45,8 +49,33 @@ jobs:
           test -n "$MERGE_SHA"
           gh workflow run macos-dmg.yml --ref main -f merge_sha="$MERGE_SHA" -f release_tag="$TAG"
 
+  signing:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.signing_only || vars.TAMP_DEVELOPER_ID == 'true')
+    environment: macos-release
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate Apple credentials and sign a tiny ARM64 app
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: bash packaging/sign-release.sh --check-only
+
   dmg:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: signing
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && !inputs.signing_only &&
+      (needs.signing.result == 'success' ||
+       (needs.signing.result == 'skipped' && vars.TAMP_DEVELOPER_ID != 'true'))
     environment: macos-release
     runs-on: macos-15
     timeout-minutes: 60
@@ -105,7 +134,7 @@ jobs:
 
   publish:
     needs: dmg
-    if: inputs.release_tag != '' && vars.TAMP_DEVELOPER_ID == 'true'
+    if: inputs.release_tag != '' && !inputs.signing_only && vars.TAMP_DEVELOPER_ID == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read

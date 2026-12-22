@@ -58,6 +58,11 @@ xcrun notarytool store-credentials Tamp --keychain "$keychain" \
   --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
 unset APPLE_ID APPLE_PASSWORD
 
+if [[ "${1:-}" == --check-only ]]; then
+  bash packaging/check-signing.sh "$identity"
+  exit 0
+fi
+
 echo "Signing the app with Developer ID"
 codesign --force --sign "$identity" --options runtime --timestamp "$app"
 bash packaging/package.sh
