@@ -78,6 +78,8 @@ jobs:
         run: cargo test --workspace
       - name: Build the Apple Silicon app
         run: npx --yes @tauri-apps/cli@2.13.1 build --bundles app --no-sign
+      - name: Use current packaging and signing scripts for tagged rebuilds
+        run: git restore --source="$GITHUB_SHA" --worktree -- packaging/package.sh packaging/sign-release.sh
       - name: Create a development installer
         if: vars.TAMP_DEVELOPER_ID != 'true'
         run: |
@@ -91,10 +93,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-        run: |
-          # Keep signing fixes from the main dispatch even when rebuilding an older tag.
-          git restore --source="$GITHUB_SHA" --worktree -- packaging/sign-release.sh
-          bash packaging/sign-release.sh
+        run: bash packaging/sign-release.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Tamp-arm64-${{ vars.TAMP_DEVELOPER_ID == 'true' && 'notarized' || 'adhoc' }}-${{ github.run_number }}
