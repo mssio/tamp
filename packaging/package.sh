@@ -28,6 +28,7 @@ mounted=true
 codesign --verify --deep --strict "$mount/Tamp.app"
 test "$(readlink "$mount/Applications")" = /Applications
 test -s "$mount/.DS_Store"
+cmp "$mount/.VolumeIcon.icns" "$mount/Tamp.app/Contents/Resources/icon.icns"
 hdiutil detach "$mount"
 mounted=false
 mv "$stage/Tamp.dmg" "$out"
