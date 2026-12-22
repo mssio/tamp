@@ -15,7 +15,16 @@ app=target/release/bundle/macos/Tamp.app
 dmg=target/release/bundle/dmg/Tamp-arm64.dmg
 work=$(mktemp -d "${RUNNER_TEMP:?}/tamp.XXXXXX")
 keychain="$work/signing.keychain-db"
+# codesign looks up the private key through the user search list. Preserve the
+# runner's existing keychains, including entries whose paths contain spaces.
+original=()
+while IFS= read -r path; do
+  original+=("$path")
+done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//;s/"[[:space:]]*$//')
 cleanup() {
+  if (( ${#original[@]} )); then
+    security list-keychains -d user -s "${original[@]}" || true
+  fi
   security delete-keychain "$keychain" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -25,6 +34,7 @@ password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 3600 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
+security list-keychains -d user -s "$keychain" ${original[@]+"${original[@]}"}
 printf '%s' "$APPLE_CERTIFICATE" | base64 -D > "$work/signing.p12"
 unset APPLE_CERTIFICATE
 security import "$work/signing.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
@@ -38,13 +48,22 @@ if ! [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
   echo "Expected exactly one Developer ID Application identity for the configured team." >&2
   exit 1
 fi
+echo "Checking Developer ID visibility in the signing search list"
+security find-identity -v -p codesigning | grep -F "$identity" >/dev/null || {
+  echo "Imported identity is missing from the user keychain search list." >&2
+  exit 1
+}
+echo "Validating notarization credentials"
 xcrun notarytool store-credentials Tamp --keychain "$keychain" \
   --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
 unset APPLE_ID APPLE_PASSWORD
 
-codesign --force --keychain "$keychain" --sign "$identity" --options runtime --timestamp "$app"
+echo "Signing the app with Developer ID"
+codesign --force --sign "$identity" --options runtime --timestamp "$app"
 bash packaging/package.sh
-codesign --keychain "$keychain" --sign "$identity" --timestamp "$dmg"
+echo "Signing the installer with Developer ID"
+codesign --sign "$identity" --timestamp "$dmg"
+echo "Submitting the signed installer for notarization"
 xcrun notarytool submit "$dmg" --keychain "$keychain" --keychain-profile Tamp \
   --wait --timeout 30m --output-format json > "$work/result.json"
 status=$(plutil -extract status raw "$work/result.json")
