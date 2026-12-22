@@ -55,7 +55,7 @@ Click a row for job details. Command-click toggles individual rows, Shift-click 
 
 ## DMG builds
 
-After a pull request merges into main, the Build Tamp DMG workflow builds the merged commit on Apple Silicon. You can also run it manually from Actions. Download the run artifact and unpack it to find the DMG and SHA-256 checksum. This workflow does not create a public GitHub Release. By default CI uses ad hoc signing, so Gatekeeper may block downloads. Enable Developer ID below for notarized builds. It still needs Homebrew FFmpeg and FFprobe.
+After a pull request merges into main, the Build Tamp DMG workflow builds the merged commit on Apple Silicon. You can also run it manually from Actions. Download the run artifact and unpack it to find the DMG and SHA-256 checksum. By default CI uses ad hoc signing, so Gatekeeper may block downloads. Enable Developer ID below for notarized builds. It still needs Homebrew FFmpeg and FFprobe.
 
 To package the locally signed app from the previous section, install dmgbuild in a virtual environment and run the same packaging script as CI.
 
@@ -68,6 +68,21 @@ shasum -a 256 -c Tamp-arm64.dmg.sha256
 ```
 
 The installer opens a Finder window with the app on the left and an Applications shortcut on the right. The layout uses a custom background rendered at standard and Retina resolution during packaging.
+
+### Tagging a release
+
+Before merging a PR into `main`, add one of these labels. Create missing labels on the [Labels page](https://github.com/mssio/tamp/labels). For the first **v0.1.0** release, use **release:minor**.
+
+| PR label | Starting from v0.0.0 | Starting from v1.2.3 |
+| --- | --- | --- |
+| `release:major` | v1.0.0 | v2.0.0 |
+| `release:minor` | v0.1.0 | v1.3.0 |
+| `release:patch` | v0.0.1 | v1.2.4 |
+| No release label | Build only | Build only |
+
+The [shared auto-tag workflow](https://github.com/mssio/github-workflows/tree/v1.0.0) picks the largest bump. It also recognizes `major`, `minor` and `patch` except on Dependabot PRs. Adding a label after merging has no effect. Fork PRs may lack permission to create tags. Use the next trusted PR for the release in that case.
+
+The shared workflow creates the tag and GitHub Release with generated notes **before** packaging. Tamp checks out the tag, verifies it matches the merge commit and sets the app version in the build workspace only. A separate job attaches the notarized DMG and checksum after a successful build. Ad hoc builds stay in Actions. A failed build can leave a release without assets. Fix the cause and re-run the original workflow to reuse its tag. If another merge was tagged instead, review the commit mismatch before releasing again.
 
 ### Enable Developer ID signing in GitHub Actions
 
@@ -143,7 +158,7 @@ shasum -a 256 -c Tamp-arm64.dmg.sha256
 xcrun stapler validate Tamp-arm64.dmg
 ```
 
-Expect `Tamp-arm64.dmg: OK` and a successful ticket validation. The workflow uploads an artifact without publishing a GitHub Release.
+Expect `Tamp-arm64.dmg: OK` and a successful ticket validation. Manual runs only upload an artifact. They never create tags or publish releases.
 
 | Symptom | What to check |
 | --- | --- |

@@ -10,8 +10,18 @@ permissions:
   contents: read
 
 jobs:
+  tag:
+    if: github.ref == 'refs/heads/main' && github.event.pull_request.merged == true
+    permissions:
+      contents: write
+    uses: mssio/github-workflows/.github/workflows/auto-tag.yml@69df984aca08887511b378de90032161103573dc # v1.0.0
+
   dmg:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true)
+    needs: tag
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.merged == true && needs.tag.result == 'success'))
     environment: macos-release
     runs-on: macos-15
     timeout-minutes: 60
@@ -20,8 +30,20 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ needs.tag.outputs.tag || github.event.pull_request.merge_commit_sha || github.sha }}
           persist-credentials: false
+      - name: Match the app version to the release
+        if: needs.tag.outputs.released == 'true'
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Never sign a different commit if the tag was moved or merges raced.
+          test "$(git rev-parse HEAD)" = "$MERGE_SHA"
+          file=src-tauri/tauri.conf.json
+          jq --arg version "${TAG#v}" '.version = $version' "$file" > "$file.tmp"
+          mv "$file.tmp" "$file"
       - name: Install build tools
         run: |
           test "$(uname -m)" = arm64
@@ -60,3 +82,21 @@ jobs:
             target/release/bundle/dmg/Tamp-arm64.dmg.sha256
           compression-level: 0
           if-no-files-found: error
+
+  publish:
+    needs: [tag, dmg]
+    if: needs.tag.outputs.released == 'true' && vars.TAMP_DEVELOPER_ID == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - name: Attach the verified installer and checksum to the release
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "Tamp-arm64-notarized-$GITHUB_RUN_NUMBER"
+          sha256sum --check Tamp-arm64.dmg.sha256
+          gh release upload "$TAG" Tamp-arm64.dmg Tamp-arm64.dmg.sha256 --clobber
