@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 app=target/release/bundle/macos/Tamp.app
 test "$(plutil -extract CFBundleName raw "$app/Contents/Info.plist")" = Tamp
 codesign --verify --deep --strict "$app"
-lipo -verify_arch arm64 "$app/Contents/MacOS/tamp"
+# Xcode 16 treats every argument after -verify_arch as an architecture.
+lipo "$app/Contents/MacOS/tamp" -verify_arch arm64
 
 swift packaging/background.swift target
 mkdir -p target/release/bundle/dmg
