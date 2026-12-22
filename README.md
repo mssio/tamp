@@ -71,19 +71,86 @@ The installer opens a Finder window with the app on the left and an Applications
 
 ### Enable Developer ID signing in GitHub Actions
 
-1. In Xcode → Settings → Accounts, choose your paid team, open Manage Certificates and create a **Developer ID Application** certificate. In Keychain Access → My Certificates, export the identity with its private key to a password-protected P12 outside the repository.
-2. In GitHub → Settings → Environments, create or configure **macos-release**. Under deployment branches and tags, allow only the branch **main**. Restrict changes to main and review changes to workflows and packaging code before merging. Required reviewers add a manual approval step if desired.
-3. Add these five **environment secrets** to macos-release. Never commit signing material, paste credentials in chat or use your normal Apple password.
+Use this setup for an automatically signed and notarized DMG after each PR merges into `main`. You need repository admin access and an Apple Developer Program membership. GitHub runners cannot use your Mac’s login keychain directly.
 
-| Name | Value |
+#### 1. Restrict the release environment before adding secrets
+
+Open [Tamp’s environments](https://github.com/mssio/tamp/settings/environments) and select **macos-release**. If it is missing, choose **New environment**, enter `macos-release` and click **Configure environment**.
+
+Under **Deployment protection rules**, use these settings for unattended builds.
+
+| Setting | Recommended choice | Effect |
+| --- | --- | --- |
+| Required reviewers | Unchecked | Builds start automatically. Enable this if you want someone to approve each run before it can access signing secrets. |
+| Wait timer | Unchecked | No artificial delay. |
+| Custom rules with GitHub Apps | Leave empty | Tamp needs no extra GitHub App. |
+| Allow administrators to bypass configured protection rules | Unchecked | Keeps any approval rules you add later enforceable. |
+
+Click **Save protection rules** if you changed these settings. Then configure **Deployment branches and tags** separately.
+
+1. Change **No restriction** to **Selected branches and tags**.
+2. Click **Add deployment branch or tag rule**.
+3. Choose **Branch** and enter exactly `main` as the name pattern.
+4. Click **Add rule**. Confirm that only the branch `main` appears. Leave tags empty.
+
+This limits which refs can use the environment. Protect `main` separately and review changes to workflows and build scripts before merging. Any workflow on an allowed branch that targets this environment could request its secrets. See [GitHub’s environment guide](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+
+#### 2. Prepare your Apple signing identity
+
+1. Open **Keychain Access → login → My Certificates**. Look for **Developer ID Application** with your team name and ID. Expand it to confirm that a private key appears underneath. Apple Development and Developer ID Installer certificates cannot sign this release.
+2. If needed, have the Account Holder create a [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) in **Xcode → Settings → Apple Accounts → your team → Manage Certificates → +**. If the existing certificate lacks a private key, export it on the Mac that created it.
+3. In Keychain Access, select the signing identity, choose **File → Export Items**, and save it as **Personal Information Exchange (.p12)** outside the repository. Set a strong export password and save it in your password manager.
+4. In [Apple Developer membership details](https://developer.apple.com/account/), confirm the Team ID matches the certificate. At [account.apple.com](https://account.apple.com/), choose **Sign-In and Security → App-Specific Passwords** and generate one named `Tamp GitHub Actions`. Apple requires [two-factor authentication](https://support.apple.com/en-us/102654) for this.
+
+#### 3. Add five environment secrets
+
+On **Configure macos-release**, scroll to **Environment secrets**. For each row, click **Add environment secret**, enter the exact name and value, then click **Add secret**. Never commit the P12, paste credentials in chat or use your regular Apple Account password.
+
+| Secret name | Value |
 | --- | --- |
-| APPLE_CERTIFICATE | Base64 of the exported P12. On macOS use `openssl base64 -A -in "$HOME/Downloads/Tamp.p12" \| pbcopy` with your export path. Clear the clipboard afterward. |
-| APPLE_CERTIFICATE_PASSWORD | P12 export password |
-| APPLE_TEAM_ID | Team ID from Apple Developer membership details |
-| APPLE_ID | Apple Account email for that team |
-| APPLE_PASSWORD | App-specific password generated at https://account.apple.com |
+| `APPLE_CERTIFICATE` | Base64 text of the P12, copied with the command below |
+| `APPLE_CERTIFICATE_PASSWORD` | Password you set when exporting the P12 |
+| `APPLE_TEAM_ID` | Team ID from your Apple Developer membership |
+| `APPLE_ID` | Apple Account email for that team |
+| `APPLE_PASSWORD` | App-specific password generated for Tamp |
 
-4. Under GitHub → Settings → Secrets and variables → Actions → Variables, add **repository variable** `TAMP_DEVELOPER_ID` with value `true`. Only enable after configuring the environment. Leave unset for ad hoc builds.
-5. Run **Build Tamp DMG** manually on main for the first test. When enabled, missing secrets, an invalid identity or a failed Apple check stop the build. Fork PR events may lack secrets. If necessary, run the workflow manually on main after merging. Apple may continue processing a submission after the workflow's 30-minute wait expires.
+To copy the certificate without printing it, adjust the path to your export and run this in Terminal on your Mac.
 
-The signing step uses a temporary Keychain. It selects the matching Developer ID Application identity, signs Tamp with hardened runtime, signs the custom DMG, submits it to Apple and staples the accepted ticket to the DMG. It verifies the result and refreshes the checksum before upload. The app inside the DMG still requires FFmpeg and FFprobe.
+```sh
+openssl base64 -A -in "$HOME/Downloads/Tamp.p12" | pbcopy
+```
+
+Paste into the value for `APPLE_CERTIFICATE`, save it, then run `pbcopy </dev/null` to clear the clipboard. Base64 is reversible. Treat the copied text as a private key.
+
+#### 4. Enable signing with a repository variable
+
+Leave **Environment variables** on the current screen empty. Once all five secret names appear, open [Settings → Secrets and variables → Actions → Variables](https://github.com/mssio/tamp/settings/variables/actions).
+
+1. Click **New repository variable**.
+2. Enter `TAMP_DEVELOPER_ID` for **Name** and `true` for **Value**, without quotes.
+3. Click **Add variable**. Leave this variable unset for ad hoc builds.
+
+#### 5. Test the first signed build
+
+Once the [workflow](.github/workflows/macos-dmg.yml) is on the default branch, open [Actions → Build Tamp DMG](https://github.com/mssio/tamp/actions/workflows/macos-dmg.yml). Click **Run workflow**, select `main`, then click **Run workflow** again.
+
+Check that **Sign with Developer ID and notarize the installer** succeeds. The [signing script](packaging/sign-release.sh) imports the certificate into a temporary keychain, signs the app and DMG, submits the DMG to Apple, staples the accepted ticket and verifies it before upload.
+
+Download `Tamp-arm64-notarized-<run number>` from the run’s **Artifacts** section. Unzip it and run these checks from the extracted folder.
+
+```sh
+shasum -a 256 -c Tamp-arm64.dmg.sha256
+xcrun stapler validate Tamp-arm64.dmg
+```
+
+Expect `Tamp-arm64.dmg: OK` and a successful ticket validation. The workflow uploads an artifact without publishing a GitHub Release.
+
+| Symptom | What to check |
+| --- | --- |
+| Run waits for approval | Check **Required reviewers** and approve the pending deployment if intentional. |
+| Job skipped or deployment blocked | Select `main` for manual runs and confirm the environment allows the branch `main`. |
+| Artifact name contains `adhoc` | Check the repository variable name and value, then start a new run. |
+| Missing credentials | Check all five secrets under `macos-release`. For a merged fork PR, try a manual run on `main` because fork events can lack secrets. |
+| Signing identity error | Export a single Developer ID Application identity with its private key. Verify the Team ID and P12 password. |
+| Apple authentication fails | Confirm the Apple Account belongs to the team and the app-specific password is current. |
+| Notarization times out | Apple may still be processing after the 30-minute wait. Check submission history before retrying. |
