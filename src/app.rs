@@ -10,7 +10,7 @@ pub fn App() -> impl IntoView {
     let width = RwSignal::new(300i32);
     let resize = RwSignal::new(false);
     view! {
-    <div class="shell" attr:data-theme=move||ui.with(|m|m.snapshot.settings.theme.clone())
+    <div class="shell" data-theme=move||ui.with(|m|m.snapshot.settings.theme.clone())
     on:pointermove=move|ev|if resize.get_untracked(){width.set((ev.client_x()*-1+window().inner_width().unwrap().as_f64().unwrap() as i32).clamp(260,420))}
     on:pointerup=move |_|{resize.set(false);ui.update(|m|m.dragging=None)}>
     {move||ui.with(|m|{let msg=if m.error.is_empty(){&m.snapshot.notice}else{&m.error};(!msg.is_empty()).then(||view!{<div class="banner">{msg.clone()}</div>})})}
